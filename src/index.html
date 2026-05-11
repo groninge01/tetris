@@ -1,0 +1,801 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tetris — Chaos Edition</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: linear-gradient(135deg, #0a0a1a 0%, #1a0a2e 50%, #0a1628 100%);
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    color: #e0e0e0; user-select: none;
+    display: flex; justify-content: center; align-items: center;
+  }
+  #game-wrapper {
+    display: flex; gap: 20px; align-items: flex-start;
+    padding: 20px; position: relative;
+  }
+  #game-wrapper.shaking {
+    animation: shake 0.08s infinite;
+  }
+  @keyframes shake {
+    0%, 100% { transform: translate(0, 0); }
+    25% { transform: translate(-3px, 2px); }
+    50% { transform: translate(2px, -3px); }
+    75% { transform: translate(-2px, -1px); }
+  }
+  #board-container {
+    position: relative; border: 2px solid #333; border-radius: 4px;
+    box-shadow: 0 0 30px rgba(100, 60, 255, 0.15);
+    overflow: hidden;
+  }
+  #game-canvas { display: block; background: #0d0d1a; }
+  #sidebar {
+    display: flex; flex-direction: column; gap: 16px; min-width: 150px;
+  }
+  .panel {
+    background: rgba(20, 20, 40, 0.85); border: 1px solid #2a2a4a;
+    border-radius: 8px; padding: 12px; text-align: center;
+  }
+  .panel h3 {
+    font-size: 11px; text-transform: uppercase; letter-spacing: 2px;
+    color: #888; margin-bottom: 8px; font-weight: 600;
+  }
+  .panel .value {
+    font-size: 24px; font-weight: 700; color: #fff;
+    font-variant-numeric: tabular-nums;
+  }
+  .panel .value.score { color: #ffcc00; }
+  .panel .value.level { color: #00ccff; }
+  .panel .value.lines { color: #00ff88; }
+  .mini-canvas { display: block; margin: 0 auto; }
+  #chaos-panel { position: relative; }
+  #chaos-bar-bg {
+    width: 100%; height: 12px; background: #1a1a2e; border-radius: 6px;
+    overflow: hidden; margin-top: 6px;
+  }
+  #chaos-bar {
+    height: 100%; width: 0%; border-radius: 6px; transition: width 0.3s;
+    background: linear-gradient(90deg, #ff4444, #ff8800, #ffcc00);
+  }
+  #chaos-bar.active {
+    animation: chaos-pulse 0.3s infinite alternate;
+  }
+  @keyframes chaos-pulse {
+    from { opacity: 1; } to { opacity: 0.6; }
+  }
+  #chaos-label {
+    font-size: 12px; font-weight: 700; letter-spacing: 1px;
+  }
+  #chaos-label.active { color: #ff4444; text-shadow: 0 0 8px #ff4444; }
+  #chaos-label:not(.active) { color: #888; }
+  #controls {
+    font-size: 10px; color: #555; line-height: 1.8;
+    background: rgba(15, 15, 30, 0.6); border: 1px solid #1a1a2e;
+    border-radius: 8px; padding: 10px 12px;
+  }
+  #controls kbd {
+    background: #222; border: 1px solid #444; border-radius: 3px;
+    padding: 1px 5px; font-size: 10px; color: #ccc;
+  }
+  #overlay {
+    position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+    background: rgba(0,0,0,0.75); display: flex; flex-direction: column;
+    justify-content: center; align-items: center; z-index: 10;
+    backdrop-filter: blur(4px);
+  }
+  #overlay.hidden { display: none; }
+  #overlay h1 { font-size: 36px; color: #fff; margin-bottom: 8px; }
+  #overlay p { font-size: 14px; color: #aaa; margin-bottom: 20px; }
+  #overlay .final-score { font-size: 20px; color: #ffcc00; margin-bottom: 16px; }
+  #overlay button {
+    background: linear-gradient(135deg, #6644ff, #4488ff); border: none;
+    color: #fff; padding: 10px 28px; border-radius: 6px; font-size: 16px;
+    cursor: pointer; font-weight: 600; letter-spacing: 1px;
+  }
+  #overlay button:hover { filter: brightness(1.2); }
+  #game-over-title { color: #ff4444; }
+</style>
+</head>
+<body>
+<div id="game-wrapper">
+  <div id="board-container">
+    <canvas id="game-canvas" width="400" height="600"></canvas>
+    <div id="overlay">
+      <h1>TETRIS</h1>
+      <p>Chaos Edition</p>
+      <button id="start-btn">PLAY</button>
+    </div>
+    <div id="overlay-gameover" class="hidden" style="position:absolute;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.75);display:flex;flex-direction:column;justify-content:center;align-items:center;z-index:10;backdrop-filter:blur(4px);">
+      <h1 id="game-over-title">GAME OVER</h1>
+      <div class="final-score" id="final-score">Score: 0</div>
+      <button id="restart-btn">PLAY AGAIN</button>
+    </div>
+  </div>
+  <div id="sidebar">
+    <div class="panel">
+      <h3>Score</h3>
+      <div class="value score" id="score-display">0</div>
+    </div>
+    <div class="panel">
+      <h3>Level</h3>
+      <div class="value level" id="level-display">1</div>
+    </div>
+    <div class="panel">
+      <h3>Lines</h3>
+      <div class="value lines" id="lines-display">0</div>
+    </div>
+    <div class="panel">
+      <h3>Hold</h3>
+      <canvas id="hold-canvas" class="mini-canvas" width="100" height="80"></canvas>
+    </div>
+    <div class="panel">
+      <h3>Next</h3>
+      <canvas id="next-canvas" class="mini-canvas" width="100" height="80"></canvas>
+    </div>
+    <div class="panel" id="chaos-panel">
+      <div id="chaos-label">☠ CHAOS</div>
+      <div id="chaos-bar-bg"><div id="chaos-bar"></div></div>
+    </div>
+    <div id="controls">
+      <kbd>←</kbd> <kbd>→</kbd> Move<br>
+      <kbd>↑</kbd> Rotate &nbsp; <kbd>↓</kbd> Soft Drop<br>
+      <kbd>Space</kbd> Hard Drop<br>
+      <kbd>Shift</kbd> Hold &nbsp; <kbd>C</kbd> Chaos
+    </div>
+  </div>
+</div>
+
+<script>
+// ─── Audio ──────────────────────────────────────────────
+const AudioCtx = window.AudioContext || window.webkitAudioContext;
+let audioCtx;
+function ensureAudio() { if (!audioCtx) audioCtx = new AudioCtx(); }
+
+function playTone(freq, duration, type = 'square', vol = 0.12) {
+  ensureAudio();
+  const o = audioCtx.createOscillator();
+  const g = audioCtx.createGain();
+  o.type = type; o.frequency.value = freq;
+  g.gain.setValueAtTime(vol, audioCtx.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+  o.connect(g); g.connect(audioCtx.destination);
+  o.start(); o.stop(audioCtx.currentTime + duration);
+}
+
+function sfxMove()       { playTone(220, 0.04, 'square', 0.06); }
+function sfxRotate()     { playTone(330, 0.06, 'sine', 0.08); }
+function sfxDrop()       { playTone(160, 0.12, 'triangle', 0.1); }
+function sfxLock()       { playTone(200, 0.08, 'square', 0.07); }
+function sfxLineClear(n) {
+  const base = n >= 4 ? 523 : 392;
+  for (let i = 0; i < n; i++) {
+    setTimeout(() => playTone(base + i * 80, 0.15, 'sine', 0.12), i * 60);
+  }
+}
+function sfxGameOver() {
+  [262, 233, 208, 175].forEach((f, i) => {
+    setTimeout(() => playTone(f, 0.3, 'sawtooth', 0.1), i * 150);
+  });
+}
+function sfxChaosOn() {
+  playTone(600, 0.1, 'sawtooth', 0.08);
+  setTimeout(() => playTone(800, 0.15, 'sawtooth', 0.1), 80);
+}
+function sfxHold() { playTone(440, 0.05, 'sine', 0.06); }
+
+// ─── Constants ──────────────────────────────────────────
+const COLS = 10, ROWS = 20, BLOCK = 30;
+const EMPTY = 0;
+
+const COLORS = {
+  1: '#00f0f0', // I - cyan
+  2: '#f0f000', // O - yellow
+  3: '#a000f0', // T - purple
+  4: '#00f000', // S - green
+  5: '#f00000', // Z - red
+  6: '#0000f0', // J - blue
+  7: '#f0a000', // L - orange
+  8: '#ff44ff', // chaos - magenta
+  9: '#44ff88', // chaos - mint
+  10: '#ff8844', // chaos - orange
+};
+
+const CHAOS_COLORS = [8, 9, 10];
+
+// Tetromino shapes (each rotation state)
+const SHAPES = {
+  1: [ // I
+    [[0,0,0,0],[1,1,1,1],[0,0,0,0],[0,0,0,0]],
+    [[0,0,1,0],[0,0,1,0],[0,0,1,0],[0,0,1,0]],
+    [[0,0,0,0],[0,0,0,0],[1,1,1,1],[0,0,0,0]],
+    [[0,1,0,0],[0,1,0,0],[0,1,0,0],[0,1,0,0]]
+  ],
+  2: [ // O
+    [[2,2],[2,2]],
+    [[2,2],[2,2]],
+    [[2,2],[2,2]],
+    [[2,2],[2,2]]
+  ],
+  3: [ // T
+    [[0,3,0],[3,3,3],[0,0,0]],
+    [[0,3,0],[0,3,3],[0,3,0]],
+    [[0,0,0],[3,3,3],[0,3,0]],
+    [[0,3,0],[3,3,0],[0,3,0]]
+  ],
+  4: [ // S
+    [[0,4,4],[4,4,0],[0,0,0]],
+    [[0,4,0],[0,4,4],[0,0,4]],
+    [[0,0,0],[0,4,4],[4,4,0]],
+    [[4,0,0],[4,4,0],[0,4,0]]
+  ],
+  5: [ // Z
+    [[5,5,0],[0,5,5],[0,0,0]],
+    [[0,0,5],[0,5,5],[0,5,0]],
+    [[0,0,0],[5,5,0],[0,5,5]],
+    [[0,5,0],[5,5,0],[5,0,0]]
+  ],
+  6: [ // J
+    [[6,0,0],[6,6,6],[0,0,0]],
+    [[0,6,6],[0,6,0],[0,6,0]],
+    [[0,0,0],[6,6,6],[0,0,6]],
+    [[0,6,0],[0,6,0],[6,6,0]]
+  ],
+  7: [ // L
+    [[0,0,7],[7,7,7],[0,0,0]],
+    [[0,7,0],[0,7,0],[0,7,7]],
+    [[0,0,0],[7,7,7],[7,0,0]],
+    [[7,7,0],[0,7,0],[0,7,0]]
+  ]
+};
+
+// SRS Wall Kick data
+const WALL_KICKS = {
+  // For J, L, S, T, Z (type A)
+  A: {
+    '0>1': [[0,0],[-1,0],[-1,1],[0,-2],[-1,-2]],
+    '1>0': [[0,0],[1,0],[1,-1],[0,2],[1,2]],
+    '1>2': [[0,0],[1,0],[1,-1],[0,2],[1,2]],
+    '2>1': [[0,0],[-1,0],[-1,1],[0,-2],[-1,-2]],
+    '2>3': [[0,0],[1,0],[1,1],[0,-2],[1,-2]],
+    '3>2': [[0,0],[-1,0],[-1,-1],[0,2],[-1,2]],
+    '3>0': [[0,0],[-1,0],[-1,-1],[0,2],[-1,2]],
+    '0>3': [[0,0],[1,0],[1,1],[0,-2],[1,-2]]
+  },
+  // For I (type B)
+  B: {
+    '0>1': [[0,0],[-2,0],[1,0],[-2,-1],[1,2]],
+    '1>0': [[0,0],[2,0],[-1,0],[2,1],[-1,-2]],
+    '1>2': [[0,0],[-1,0],[2,0],[-1,2],[2,-1]],
+    '2>1': [[0,0],[1,0],[-2,0],[1,-2],[-2,1]],
+    '2>3': [[0,0],[2,0],[-1,0],[2,1],[-1,-2]],
+    '3>2': [[0,0],[-2,0],[1,0],[-2,-1],[1,2]],
+    '3>0': [[0,0],[1,0],[-2,0],[1,-2],[-2,1]],
+    '0>3': [[0,0],[-1,0],[2,0],[-1,2],[2,-1]]
+  }
+};
+
+// ─── Game State ─────────────────────────────────────────
+const canvas = document.getElementById('game-canvas');
+const ctx = canvas.getContext('2d');
+const holdCanvas = document.getElementById('hold-canvas');
+const holdCtx = holdCanvas.getContext('2d');
+const nextCanvas = document.getElementById('next-canvas');
+const nextCtx = nextCanvas.getContext('2d');
+
+let board, currentPiece, nextPiece, holdPiece, canHold;
+let score, level, linesCleared;
+let dropTimer, dropInterval, lastTime;
+let gameOver, paused, started;
+let chaosMode, chaosMeter, chaosTimer, piecesSinceLastChaos;
+let shakeTimeout;
+
+// 7-bag randomizer
+let bag = [];
+function nextFromBag() {
+  if (bag.length === 0) {
+    bag = [1,2,3,4,5,6,7];
+    // Fisher-Yates shuffle
+    for (let i = bag.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [bag[i], bag[j]] = [bag[j], bag[i]];
+    }
+  }
+  return bag.pop();
+}
+
+function createPiece(type, isChaos = false) {
+  let colorIdx = type;
+  if (isChaos) colorIdx = CHAOS_COLORS[Math.floor(Math.random() * CHAOS_COLORS.length)];
+  const shapes = SHAPES[type];
+  const shape = shapes[0];
+  const col = Math.floor((COLS - shape[0].length) / 2);
+  return { type, colorIdx, rotation: 0, shape, col, row: 0, isChaos };
+}
+
+function spawnPiece() {
+  piecesSinceLastChaos++;
+  let isChaos = false;
+  if (chaosMode && piecesSinceLastChaos >= 3) {
+    isChaos = true;
+    piecesSinceLastChaos = 0;
+  }
+  const type = nextFromBag();
+  currentPiece = createPiece(type, isChaos);
+  canHold = true;
+  // Game over check
+  if (collides(currentPiece.shape, currentPiece.row, currentPiece.col)) {
+    endGame();
+  }
+}
+
+function collides(shape, row, col) {
+  for (let r = 0; r < shape.length; r++) {
+    for (let c = 0; c < shape[r].length; c++) {
+      if (shape[r][c]) {
+        const br = row + r, bc = col + c;
+        if (bc < 0 || bc >= COLS || br >= ROWS) return true;
+        if (br >= 0 && board[br][bc]) return true;
+      }
+    }
+  }
+  return false;
+}
+
+function lockPiece() {
+  const { shape, row, col, colorIdx } = currentPiece;
+  for (let r = 0; r < shape.length; r++) {
+    for (let c = 0; c < shape[r].length; c++) {
+      if (shape[r][c]) {
+        const br = row + r, bc = col + c;
+        if (br >= 0 && br < ROWS && bc >= 0 && bc < COLS) {
+          board[br][bc] = colorIdx;
+        }
+      }
+    }
+  }
+  sfxLock();
+  clearLines();
+  spawnPiece();
+}
+
+function clearLines() {
+  let cleared = 0;
+  for (let r = ROWS - 1; r >= 0; r--) {
+    if (board[r].every(cell => cell !== EMPTY)) {
+      board.splice(r, 1);
+      board.unshift(new Array(COLS).fill(EMPTY));
+      cleared++;
+      r++; // recheck this row
+    }
+  }
+  if (cleared > 0) {
+    const points = [0, 100, 300, 500, 800];
+    score += (points[cleared] || 800) * level;
+    linesCleared += cleared;
+    level = Math.floor(linesCleared / 10) + 1;
+    updateDropInterval();
+    sfxLineClear(cleared);
+    // Chaos meter boost
+    chaosMeter = Math.min(100, chaosMeter + cleared * 8);
+    updateUI();
+  }
+}
+
+function updateDropInterval() {
+  // Speed increases with level, chaos mode may override
+  const base = Math.max(50, 800 - (level - 1) * 70);
+  dropInterval = base;
+}
+
+function getDropInterval() {
+  if (chaosMode) {
+    // Randomly vary speed during chaos
+    const base = Math.max(30, 800 - (level - 1) * 70);
+    return base * (0.4 + Math.random() * 0.8);
+  }
+  return dropInterval;
+}
+
+// ─── Movement ───────────────────────────────────────────
+function movePiece(dCol, dRow) {
+  if (!collides(currentPiece.shape, currentPiece.row + dRow, currentPiece.col + dCol)) {
+    currentPiece.row += dRow;
+    currentPiece.col += dCol;
+    if (dCol !== 0) sfxMove();
+    return true;
+  }
+  return false;
+}
+
+function rotatePiece(dir = 1) {
+  const { type, rotation } = currentPiece;
+  const newRot = (rotation + dir + 4) % 4;
+  const newShape = SHAPES[type][newRot];
+  const kickKey = `${rotation}>${newRot}`;
+  const kickTable = type === 1 ? WALL_KICKS.B : WALL_KICKS.A;
+  const kicks = kickTable[kickKey] || [[0,0]];
+
+  for (const [kx, ky] of kicks) {
+    // Note: SRS kicks are (x, y) where y is negative upward
+    if (!collides(newShape, currentPiece.row - ky, currentPiece.col + kx)) {
+      currentPiece.shape = newShape;
+      currentPiece.rotation = newRot;
+      currentPiece.col += kx;
+      currentPiece.row -= ky;
+      sfxRotate();
+      return true;
+    }
+  }
+  return false;
+}
+
+function hardDrop() {
+  let dropped = 0;
+  while (!collides(currentPiece.shape, currentPiece.row + 1, currentPiece.col)) {
+    currentPiece.row++;
+    dropped++;
+  }
+  score += dropped * 2;
+  sfxDrop();
+  lockPiece();
+}
+
+function getGhostRow() {
+  let gr = currentPiece.row;
+  while (!collides(currentPiece.shape, gr + 1, currentPiece.col)) gr++;
+  return gr;
+}
+
+function holdSwap() {
+  if (!canHold) return;
+  canHold = false;
+  sfxHold();
+  const type = currentPiece.type;
+  if (holdPiece === null) {
+    holdPiece = type;
+    spawnPiece();
+  } else {
+    const tmp = holdPiece;
+    holdPiece = type;
+    currentPiece = createPiece(tmp);
+  }
+}
+
+// ─── Chaos Mode ─────────────────────────────────────────
+function toggleChaos() {
+  chaosMode = !chaosMode;
+  if (chaosMode) {
+    chaosTimer = 10000; // 10 seconds
+    piecesSinceLastChaos = 2; // next piece will be chaos
+    sfxChaosOn();
+    triggerShake();
+  } else {
+    chaosTimer = 0;
+    piecesSinceLastChaos = 0;
+  }
+  updateChaosUI();
+}
+
+function triggerShake() {
+  const wrapper = document.getElementById('game-wrapper');
+  wrapper.classList.add('shaking');
+  clearTimeout(shakeTimeout);
+  shakeTimeout = setTimeout(() => wrapper.classList.remove('shaking'), 300);
+}
+
+function updateChaos(dt) {
+  // Passive chaos meter fill
+  chaosMeter = Math.min(100, chaosMeter + dt * 0.8);
+
+  if (chaosMeter >= 100 && !chaosMode) {
+    chaosMode = true;
+    chaosTimer = 10000;
+    piecesSinceLastChaos = 2;
+    sfxChaosOn();
+    triggerShake();
+  }
+
+  if (chaosMode) {
+    chaosTimer -= dt;
+    chaosMeter = 100;
+    if (chaosTimer <= 0) {
+      chaosMode = false;
+      chaosMeter = 0;
+      piecesSinceLastChaos = 0;
+      triggerShake();
+    }
+    // Random screen shakes during chaos
+    if (Math.random() < dt * 0.003) triggerShake();
+  } else {
+    chaosMeter = Math.min(100, chaosMeter);
+  }
+  updateChaosUI();
+}
+
+// ─── Rendering ──────────────────────────────────────────
+function drawBlock(context, x, y, colorIdx, size = BLOCK, ghost = false) {
+  const color = COLORS[colorIdx] || '#888';
+  if (ghost) {
+    context.strokeStyle = color;
+    context.globalAlpha = 0.3;
+    context.lineWidth = 2;
+    context.strokeRect(x + 1, y + 1, size - 2, size - 2);
+    context.globalAlpha = 1;
+    return;
+  }
+  // Main fill
+  context.fillStyle = color;
+  context.fillRect(x, y, size, size);
+  // Highlight (top-left)
+  context.fillStyle = 'rgba(255,255,255,0.25)';
+  context.fillRect(x, y, size, 2);
+  context.fillRect(x, y, 2, size);
+  // Shadow (bottom-right)
+  context.fillStyle = 'rgba(0,0,0,0.3)';
+  context.fillRect(x, y + size - 2, size, 2);
+  context.fillRect(x + size - 2, y, 2, size);
+  // Inner border
+  context.strokeStyle = 'rgba(0,0,0,0.2)';
+  context.lineWidth = 1;
+  context.strokeRect(x + 0.5, y + 0.5, size - 1, size - 1);
+}
+
+function drawBoard() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  // Grid lines
+  ctx.strokeStyle = 'rgba(255,255,255,0.03)';
+  ctx.lineWidth = 1;
+  for (let c = 1; c < COLS; c++) {
+    ctx.beginPath(); ctx.moveTo(c * BLOCK, 0); ctx.lineTo(c * BLOCK, ROWS * BLOCK); ctx.stroke();
+  }
+  for (let r = 1; r < ROWS; r++) {
+    ctx.beginPath(); ctx.moveTo(0, r * BLOCK); ctx.moveTo(COLS * BLOCK, r * BLOCK); ctx.stroke();
+  }
+  // Placed blocks
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      if (board[r][c]) drawBlock(ctx, c * BLOCK, r * BLOCK, board[r][c]);
+    }
+  }
+  if (!currentPiece || gameOver) return;
+  // Ghost piece
+  const ghostRow = getGhostRow();
+  const { shape, col, colorIdx } = currentPiece;
+  for (let r = 0; r < shape.length; r++) {
+    for (let c = 0; c < shape[r].length; c++) {
+      if (shape[r][c]) {
+        const y = (ghostRow + r) * BLOCK, x = (col + c) * BLOCK;
+        drawBlock(ctx, x, y, colorIdx, BLOCK, true);
+      }
+    }
+  }
+  // Current piece
+  for (let r = 0; r < shape.length; r++) {
+    for (let c = 0; c < shape[r].length; c++) {
+      if (shape[r][c]) {
+        const y = (currentPiece.row + r) * BLOCK, x = (col + c) * BLOCK;
+        drawBlock(ctx, x, y, colorIdx);
+      }
+    }
+  }
+}
+
+function drawMiniPiece(context, type, canvasEl) {
+  context.clearRect(0, 0, canvasEl.width, canvasEl.height);
+  if (!type) return;
+  const shape = SHAPES[type][0];
+  // Determine color - for hold/next display, use the stored colorIdx if available
+  const colorIdx = type;
+  const size = 20;
+  const w = shape[0].length * size;
+  const h = shape.length * size;
+  const ox = (canvasEl.width - w) / 2;
+  const oy = (canvasEl.height - h) / 2;
+  for (let r = 0; r < shape.length; r++) {
+    for (let c = 0; c < shape[r].length; c++) {
+      if (shape[r][c]) {
+        drawBlock(context, ox + c * size, oy + r * size, colorIdx, size);
+      }
+    }
+  }
+}
+
+function drawHold() {
+  drawMiniPiece(holdCtx, holdPiece, holdCanvas);
+}
+
+function drawNext() {
+  // Show next piece from bag (preview)
+  const type = bag.length > 0 ? bag[bag.length - 1] : (bag = [1,2,3,4,5,6,7], 1);
+  // Actually let's use a proper next piece tracker
+  if (nextPiece) drawMiniPiece(nextCtx, nextPiece, nextCanvas);
+}
+
+// ─── UI Updates ─────────────────────────────────────────
+function updateUI() {
+  document.getElementById('score-display').textContent = score.toLocaleString();
+  document.getElementById('level-display').textContent = level;
+  document.getElementById('lines-display').textContent = linesCleared;
+}
+
+function updateChaosUI() {
+  const bar = document.getElementById('chaos-bar');
+  const label = document.getElementById('chaos-label');
+  bar.style.width = chaosMeter + '%';
+  if (chaosMode) {
+    bar.classList.add('active');
+    label.classList.add('active');
+    label.textContent = '☠ CHAOS!';
+  } else {
+    bar.classList.remove('active');
+    label.classList.remove('active');
+    label.textContent = '☠ CHAOS';
+  }
+}
+
+// ─── Game Loop ──────────────────────────────────────────
+let dropAccum = 0;
+
+function gameLoop(timestamp) {
+  if (!started || gameOver) return;
+  if (!lastTime) lastTime = timestamp;
+  const dt = timestamp - lastTime;
+  lastTime = timestamp;
+
+  // Chaos mode updates
+  updateChaos(dt);
+
+  // Gravity
+  dropAccum += dt;
+  const interval = getDropInterval();
+  if (dropAccum >= interval) {
+    dropAccum = 0;
+    if (!movePiece(0, 1)) {
+      lockPiece();
+    }
+  }
+
+  // Update next piece display
+  if (nextPiece) drawMiniPiece(nextCtx, nextPiece, nextCanvas);
+  drawHold();
+  drawBoard();
+  updateUI();
+
+  requestAnimationFrame(gameLoop);
+}
+
+// ─── Input ──────────────────────────────────────────────
+const keys = {};
+let dasTimer = {}, dasActive = {};
+const DAS_DELAY = 170, DAS_RATE = 50;
+
+document.addEventListener('keydown', (e) => {
+  if (!started || gameOver) return;
+  if (e.repeat && !['ArrowLeft','ArrowRight','ArrowDown'].includes(e.code)) return;
+
+  switch (e.code) {
+    case 'ArrowLeft':
+      if (!keys['ArrowLeft']) {
+        movePiece(-1, 0);
+        dasTimer['ArrowLeft'] = 0;
+        dasActive['ArrowLeft'] = false;
+      }
+      keys['ArrowLeft'] = true;
+      e.preventDefault();
+      break;
+    case 'ArrowRight':
+      if (!keys['ArrowRight']) {
+        movePiece(1, 0);
+        dasTimer['ArrowRight'] = 0;
+        dasActive['ArrowRight'] = false;
+      }
+      keys['ArrowRight'] = true;
+      e.preventDefault();
+      break;
+    case 'ArrowDown':
+      if (movePiece(0, 1)) {
+        score += 1;
+        dropAccum = 0;
+      }
+      keys['ArrowDown'] = true;
+      e.preventDefault();
+      break;
+    case 'ArrowUp':
+      rotatePiece(1);
+      e.preventDefault();
+      break;
+    case 'Space':
+      hardDrop();
+      e.preventDefault();
+      break;
+    case 'ShiftLeft': case 'ShiftRight':
+      holdSwap();
+      e.preventDefault();
+      break;
+    case 'KeyC':
+      toggleChaos();
+      e.preventDefault();
+      break;
+  }
+});
+
+document.addEventListener('keyup', (e) => {
+  keys[e.code] = false;
+  delete dasTimer[e.code];
+  delete dasActive[e.code];
+});
+
+// DAS (Delayed Auto Shift) handler
+setInterval(() => {
+  if (!started || gameOver) return;
+  for (const key of ['ArrowLeft', 'ArrowRight', 'ArrowDown']) {
+    if (!keys[key]) continue;
+    dasTimer[key] = (dasTimer[key] || 0) + 16;
+    if (dasTimer[key] >= DAS_DELAY) {
+      if (!dasActive[key] || dasTimer[key] - (dasActive[key] === true ? DAS_DELAY : dasActive[key]) >= DAS_RATE) {
+        if (key === 'ArrowLeft') movePiece(-1, 0);
+        else if (key === 'ArrowRight') movePiece(1, 0);
+        else if (key === 'ArrowDown') { movePiece(0, 1); score += 1; dropAccum = 0; }
+        dasActive[key] = dasTimer[key];
+      }
+    }
+  }
+}, 16);
+
+// ─── Game Management ────────────────────────────────────
+function initGame() {
+  board = Array.from({ length: ROWS }, () => new Array(COLS).fill(EMPTY));
+  bag = [];
+  holdPiece = null;
+  canHold = true;
+  score = 0; level = 1; linesCleared = 0;
+  dropTimer = 0; dropInterval = 800; dropAccum = 0; lastTime = null;
+  gameOver = false; paused = false;
+  chaosMode = false; chaosMeter = 0; chaosTimer = 0; piecesSinceLastChaos = 0;
+
+  nextPiece = nextFromBag();
+  spawnPiece();
+  updateUI();
+  updateChaosUI();
+}
+
+function startGame() {
+  started = true;
+  document.getElementById('overlay').classList.add('hidden');
+  document.getElementById('overlay-gameover').classList.add('hidden');
+  document.getElementById('overlay-gameover').style.display = 'none';
+  initGame();
+  requestAnimationFrame(gameLoop);
+}
+
+function endGame() {
+  gameOver = true;
+  started = false;
+  sfxGameOver();
+  document.getElementById('final-score').textContent = 'Score: ' + score.toLocaleString();
+  const goOverlay = document.getElementById('overlay-gameover');
+  goOverlay.style.display = 'flex';
+  goOverlay.classList.remove('hidden');
+}
+
+// ─── Button Handlers ────────────────────────────────────
+document.getElementById('start-btn').addEventListener('click', () => {
+  ensureAudio();
+  startGame();
+});
+
+document.getElementById('restart-btn').addEventListener('click', () => {
+  ensureAudio();
+  startGame();
+});
+
+// Initial draw
+drawBoard();
+drawMiniPiece(holdCtx, null, holdCanvas);
+drawMiniPiece(nextCtx, null, nextCanvas);
+</script>
+</body>
+</html>
